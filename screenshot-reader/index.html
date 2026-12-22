@@ -144,7 +144,7 @@ function split(par){
     if(r.trim())out.push(r)}
   return out}
 const secs=new Map();
-const ERR={refused:'Claudeがこの画像の文字起こしを断りました。「編集」から文章を貼れば読み上げられます。',image_rejected:'この画像は読めませんでした。PNGかJPEGのスクショで試してください。',notext:'文字が見つかりませんでした。',rate_limited:'いまは使いすぎの制限中です。少し時間を置いてから再開してください。',not_granted:'Claudeの利用が許可されていません。ページを開き直して許可してください。',session_expired:'ログインが切れています。Claudeにログインし直してください。'};
+const ERR={refused:'Claudeがこの画像の文字起こしを断りました。「編集」から文章を貼れば読み上げられます。',image_rejected:'この画像は読めませんでした。PNGかJPEGのスクショで試してください。',notext:'文字が見つかりませんでした。',rate_limited:'いまは使いすぎの制限中です。少し時間を置いてから再開してください。',not_granted:'Claudeの利用が許可されていません。ページを開き直して許可してください。',offline:'PCにつながりません。PCで朗読機が動いているか、同じWi-Fiかを確かめて、再開してください。',server_error:'PC側で文字起こしに失敗しました。PCの黒い画面に理由が出ています。',session_expired:'ログインが切れています。Claudeにログインし直してください。'};
 const busy=p=>p.st==='wait'||p.st==='run';
 let rules=[];
 function build(){
@@ -217,11 +217,11 @@ const PROMPT=`この画像は、本や記事の画面のスクリーンショッ
 
 本文だけを出力し、前置きは書かない。画像にふりがなの付いた2文字以上の言葉があれば、本文の後に ===YOMI=== の行を置き、続けて1行に1つ「言葉=ふりがな」を書く。`;
 let sample=null,sampleState='wait',active=0,halted=false;const jobs=[];
-async function slices(file,max){
+async function slices(file,max,side=2400){
   let bmp;try{bmp=await createImageBitmap(file)}catch{throw{code:'image_rejected'}}
   const{width:w,height:h}=bmp,tall=h/w>2.6?Math.min(max,Math.ceil(h/(w*1.6))):1,step=h/tall,lap=tall>1?w*.08:0,out=[];
   for(let i=0;i<tall;i++){
-    const y=Math.max(0,i*step-lap),sh=Math.min(h,(i+1)*step+lap)-y,k=Math.min(1,2400/Math.max(w,sh)),c=el('canvas');
+    const y=Math.max(0,i*step-lap),sh=Math.min(h,(i+1)*step+lap)-y,k=Math.min(1,side/Math.max(w,sh)),c=el('canvas');
     c.width=Math.round(w*k);c.height=Math.round(sh*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(bmp,0,y,w,sh,0,0,c.width,c.height);
     out.push(await new Promise((r,j)=>c.toBlob(b=>b?r(b):j({code:'image_rejected'}),'image/jpeg',.92)))}
   bmp.close();return out}
@@ -233,7 +233,7 @@ async function ocr(job){
   p.st='run';show();
   try{
     const lim=await sample.limits();if(!lim.images)throw{code:'images_unavailable'};
-    const images=await slices(p.file,lim.images.maxCount);
+    const images=await slices(p.file,lim.images.maxCount,lim.images.maxSide);
     const r=await sample(PROMPT,{images,cache:false,onText:({text})=>{const e=secs.get(p.id)?.querySelector('.live');if(e)e.textContent=text.split('===YOMI')[0]}});
     const{text,dict}=parse(r.text);
     if(!text||text.includes('(NOTEXT)'))throw{code:'notext'};
@@ -243,7 +243,7 @@ async function ocr(job){
     if(add.length){b.dict=[b.dict.trim(),...add].filter(Boolean).join('\n');saveBook(b)}
     savePage(b,p);
   }catch(e){console.warn(e);p.st='err';p.err=e?.code;
-    if(['rate_limited','not_granted','session_expired','sampling_disabled','images_unavailable'].includes(p.err)){halted=true;note(ERR[p.err]||'この画面ではClaudeの文字起こしを使えません。「文章を貼る」は使えます。')}}
+    if(['offline','rate_limited','not_granted','session_expired','sampling_disabled','images_unavailable'].includes(p.err)){halted=true;note(ERR[p.err]||'この画面ではClaudeの文字起こしを使えません。「文章を貼る」は使えます。')}}
   show()}
 function pump(){
   $('resume').hidden=!halted||!jobs.concat().some(j=>busy(j.p)||j.p.st==='err'&&j.p.file);
@@ -369,7 +369,9 @@ $('bdel').onclick=async()=>{
   if(!sure){sure=true;$('bdel').textContent='本当に削除する（戻せません）';return}
   const b=book;pause();for(const p of b.pages)if(p.st==='ok')write(()=>pdoc(p).delete());write(()=>bdoc(b).delete());
   books=books.filter(x=>x!==b);if(!books.length)books=[demo];$('dbook').close();openBook(books[0])};
-$('copy').onclick=()=>navigator.clipboard.writeText(sorted(book).filter(p=>p.st==='ok').map(p=>p.text).join('\n\n')).then(()=>toast('全文をコピーしました'),()=>toast('コピーできませんでした'));
+/* 家のWi-Fi内のhttpでは clipboard が使えないので、古い方法も用意する */
+async function copyText(t){if(navigator.clipboard)return navigator.clipboard.writeText(t);const a=el('textarea','',t);document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)throw 0}
+$('copy').onclick=()=>copyText(sorted(book).filter(p=>p.st==='ok').map(p=>p.text).join('\n\n')).then(()=>toast('全文をコピーしました'),()=>toast('コピーできませんでした'));
 
 /* ---------- 起動 ---------- */
 size();voices();drawBooks();build();

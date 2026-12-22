@@ -1,0 +1,6 @@
+
+Python 3.11、3.12、3.13 のどれかが必要です。
+PowerShell で次の1行を実行してから、もう一度 start.bat を開いてください。
+
+  winget install -e --id Python.Python.3.13
+
